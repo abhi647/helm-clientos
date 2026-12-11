@@ -22,7 +22,8 @@ begin
     delete from public.rate_card_lines where rate_card_id = v_id;
     update public.rate_cards set currency = p_currency, po_number = nullif(trim(p_po), ''), notes = coalesce(p_notes, ''), monthly_cap = null where id = v_id;
   end if;
-  update public.projects set billing_model = 'fixed_price', rate_unit = 'unit' where id = p_project;
+  -- Project rate_unit is the time-rate default (hour/day/month); each price line carries its actual unit, e.g. report.
+  update public.projects set billing_model = 'fixed_price', rate_unit = 'day' where id = p_project;
 
   for r in select * from jsonb_array_elements(p_units) loop
     if coalesce(trim(r->>'label'), '') = '' or coalesce(trim(r->>'unit'), '') = '' or coalesce((r->>'rate')::numeric, -1) < 0 then
