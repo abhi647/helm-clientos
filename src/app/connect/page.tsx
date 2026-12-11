@@ -3,7 +3,7 @@ import { LegalPage } from '@/components/legal-page'
 
 export const metadata: Metadata = {
   title: 'Use Helm from Claude and other AI tools',
-  description: 'Connect Helm to Claude, ChatGPT, Cursor or any MCP client: setup, what the AI can do, and how your data is handled.',
+  description: 'Connect Helm to Claude, ChatGPT, Grok, Cursor or any MCP client: setup, tools, permissions and data handling.',
 }
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://helm.sevenbillion.co'
@@ -21,7 +21,11 @@ const READS: [string, string][] = [
   ['list_people', 'People you can assign or mention'],
 ]
 const WRITES: [string, string, string][] = [
+  ['create_project / delete_project', 'Create a blank project; permanently delete an unbilled project after exact-name confirmation', 'PM/CEO/admin to create; CEO/admin to delete'],
   ['create_task / update_task', 'Add a task or subtask; change its title, description, status, owner or dates', 'Seven Billion team'],
+  ['delete_task', 'Permanently delete a task with no approved or billed time, after exact-title confirmation', 'PM, CEO or admin'],
+  ['set_pricing / submit_pricing', 'Prepare T&M, dedicated, fixed-price or retainer pricing; explicitly submit it for customer approval', 'CEO or admin'],
+  ['create / update / delete / submit billing statement', 'Prepare draft billing statements and explicitly send them for customer approval', 'Finance, PM, CEO or admin'],
   ['log_time', 'Log your hours on a task (your PM still approves them)', 'Seven Billion team'],
   ['set_request_stage', 'Move a request along its stages', 'Seven Billion team'],
   ['add_comment', 'Comment on a task or request, as you', 'Everyone'],
@@ -31,8 +35,8 @@ const WRITES: [string, string, string][] = [
 /** Public documentation for the Helm MCP connector (linked from the Claude Connectors Directory listing). */
 export default function Connect() {
   return (
-    <LegalPage title="Use Helm from Claude and other AI tools" updated="29 October 2026">
-      <p>Helm works with Claude, ChatGPT, Cursor and any other AI tool that supports the Model Context Protocol (MCP).
+    <LegalPage title="Use Helm from Claude and other AI tools" updated="11 December 2026">
+      <p>Helm works with Claude, ChatGPT, Grok, Cursor and any other AI tool that supports the Model Context Protocol (MCP).
         Ask about your projects, tasks, requests and approvals in plain words, and have the AI update tasks, log time,
         comment or raise requests for you.</p>
       <p>You need a Helm account: Seven Billion invites its team and the people at its customers.</p>
@@ -43,7 +47,8 @@ export default function Connect() {
         <li><b>Claude</b> (web, desktop and mobile): Settings → Connectors → find <b>Helm</b>, or Add custom connector with the address above.</li>
         <li><b>Claude Code</b>: <code>claude mcp add --transport http helm {SITE}/api/mcp</code></li>
         <li><b>ChatGPT</b>: Settings → Connectors → Add, with the address above.</li>
-        <li><b>Cursor and other MCP clients</b>: add a remote (Streamable HTTP) MCP server with the address above.</li>
+        <li><b>Grok</b>: Settings → Connected apps / Tools → Custom MCP, then use the address above (where custom MCP is available for your Grok plan).</li>
+        <li><b>Cursor and other MCP clients</b>: add a remote (Streamable HTTP) MCP server with the address above. JSON configuration: <code>{`{"mcpServers":{"helm":{"url":"${SITE}/api/mcp"}}}`}</code></li>
       </ul>
       <p>The AI tool sends you to Helm to sign in. Helm then asks whether to allow the tool to act as you; choose
         <b> Allow</b>. You can remove access at any time from the AI tool&apos;s connector settings.</p>
@@ -56,8 +61,9 @@ export default function Connect() {
       <ul>{READS.map(([n, d]) => <li key={n}><code>{n}</code>: {d}</li>)}</ul>
       <p><b>Change</b>:</p>
       <ul>{WRITES.map(([n, d, who]) => <li key={n}><code>{n}</code>: {d} <span className="text-muted-foreground">({who})</span></li>)}</ul>
-      <p>The connector cannot delete anything, decide approvals, create statements or invoices, or change settings.
-        Do those in Helm itself.</p>
+      <p>Destructive tools require an exact name or confirmation phrase. Projects with billing history, tasks with approved
+        or billed time, and non-draft statements remain protected. The connector cannot decide customer approvals or issue
+        invoices: those remain customer actions and Zoho-controlled steps.</p>
 
       <h2>Things to ask</h2>
       <ul>

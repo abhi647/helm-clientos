@@ -3,10 +3,11 @@ import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { Enums } from '@/lib/database.types'
 import { HelmError, helm, type Helm } from '@/lib/mcp/context'
+import { removeDocumentFiles } from '@/lib/customer-data'
 
 /**
  * The tools an AI gets when someone connects Helm. Reads cover what the person can see in the app; writes are the
- * everyday edits (tasks, comments, time, requests). Nothing here deletes, approves, bills or changes settings.
+ * everyday edits plus explicitly confirmed project, pricing and billing administration.
  * Every call runs as the signed-in person, so the database's Row Level Security still decides what is allowed.
  */
 
@@ -18,6 +19,7 @@ const TASK_STATUS = ['todo', 'in_progress', 'in_review', 'waiting_customer', 'bl
 const REQUEST_STATUS = ['submitted', 'under_review', 'clarification', 'estimated', 'approved', 'scheduled', 'in_development', 'uat', 'delivered', 'cancelled'] as const
 const REQUEST_TYPES = ['requirement', 'enhancement', 'change_request', 'bug', 'new_report', 'data_request', 'access_request', 'support', 'other'] as const
 const PRIORITIES = ['low', 'normal', 'high', 'critical'] as const
+const BILLING_MODELS = ['time_materials', 'fixed_price', 'retainer', 'dedicated'] as const
 const id = z.string().uuid()
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
 const today = () => new Date().toISOString().slice(0, 10)
@@ -28,13 +30,16 @@ const problem = (message: string) => ({ content: [{ type: 'text' as const, text:
 const dbProblem = (error: { message: string } | null) =>
   problem(error?.message?.includes('row-level security') ? 'Helm does not allow this for your account.' : `Helm could not do that: ${error?.message ?? 'unknown error'}`)
 const staffOnly = (h: Helm) => { if (!h.staff) throw new HelmError('Only the Seven Billion team can do this. Use add_comment or create_request instead.') }
+const managerOnly = (h: Helm) => { if (!h.manager) throw new HelmError('Only a PM, the CEO or an admin can do this.') }
+const adminOnly = (h: Helm) => { if (!h.staff || !['admin', 'ceo'].includes(h.me.internal_role ?? '')) throw new HelmError('Only the CEO or an admin can do this.') }
+const billingOnly = (h: Helm) => { if (!h.staff || !['admin', 'ceo', 'finance', 'pm'].includes(h.me.internal_role ?? '')) throw new HelmError('Only finance, a PM, the CEO or an admin can do this.') }
 
 /** One Helm tool: what it does, its input, whether it changes data, and the code that runs as the signed-in person. */
-export type HelmTool = { name: string; title: string; description: string; input: z.ZodObject; write: boolean; run: Tool<Args> }
+export type HelmTool = { name: string; title: string; description: string; input: z.ZodObject; write: boolean; destructive: boolean; run: Tool<Args> }
 const DEFS: HelmTool[] = []
 
-function tool<S extends z.ZodObject>(name: string, config: { title: string; description: string; input: S; write?: boolean }, run: Tool<z.infer<S>>) {
-  DEFS.push({ name, title: config.title, description: config.description, input: config.input, write: !!config.write, run: run as Tool<Args> })
+function tool<S extends z.ZodObject>(name: string, config: { title: string; description: string; input: S; write?: boolean; destructive?: boolean }, run: Tool<z.infer<S>>) {
+  DEFS.push({ name, title: config.title, description: config.description, input: config.input, write: !!config.write, destructive: !!config.destructive, run: run as Tool<Args> })
 }
 
 /**
@@ -67,7 +72,7 @@ export function registerHelmTools(server: McpServer) {
   for (const def of DEFS) {
     server.registerTool(def.name, {
       title: def.title, description: def.description, inputSchema: def.input,
-      annotations: { readOnlyHint: !def.write, destructiveHint: false, idempotentHint: !def.write, openWorldHint: false },
+      annotations: { readOnlyHint: !def.write, destructiveHint: def.destructive, idempotentHint: !def.write, openWorldHint: false },
     }, (async (args: Args, ctx: Ctx) => {
       const res = await runHelmTool(() => helm(ctx.http?.authInfo), def.name, args)
       return res.ok ? text(res.data) : problem(res.error)
@@ -99,7 +104,7 @@ function defineHelmTools() {
   }, async ({ me, staff }) => ({
     id: me.id, name: me.full_name, email: me.email, side: staff ? 'seven_billion' : 'customer',
     role: staff ? me.internal_role : me.customer_role, customer_id: me.customer_id,
-    can: staff ? 'read everything you can see in Helm; create and update tasks, log time, comment, create requests and move request stages'
+    can: staff ? 'read everything you can see in Helm; manage work, projects, pricing and billing according to your Helm role, with confirmation required for destructive or customer-facing actions'
       : 'read your company\'s projects, tasks, requests and updates; comment; create requests',
   }))
 
@@ -113,6 +118,16 @@ function defineHelmTools() {
     const { data, error } = await q
     if (error) return dbProblem(error)
     return (data ?? []).map((p) => ({ id: p.id, name: p.name, customer: p.customers?.name, status: p.status, health: p.health, pm: person(p.pm), start_date: p.start_date, end_date: p.end_date }))
+  })
+
+  tool('list_customers', {
+    title: 'List customers', input: z.object({ search: z.string().max(100).optional() }),
+    description: 'Customers you can see, with ids used when creating projects or customer requests. Optionally filter by company name.',
+  }, async ({ db }, { search }) => {
+    let q = db.from('customers').select('id, name').order('name').limit(500)
+    if (search) q = q.ilike('name', `%${search}%`)
+    const { data, error } = await q
+    return error ? dbProblem(error) : data ?? []
   })
 
   tool('get_project', {
@@ -138,6 +153,161 @@ function defineHelmTools() {
       open_requests: requests ?? [], latest_update: update ?? null,
       link: `${process.env.NEXT_PUBLIC_SITE_URL}/${staff ? '' : 'portal/'}projects/${p.id}`,
     }
+  })
+
+  tool('create_project', {
+    title: 'Create a project', write: true,
+    input: z.object({
+      customer_id: id, name: z.string().trim().min(2).max(160), start_date: date,
+      end_date: date.nullable().optional(), pm_id: id.optional(), first_phase: z.string().trim().min(2).max(120).default('Delivery'),
+    }).refine((x) => !x.end_date || x.end_date >= x.start_date, { message: 'The end date must be on or after the start date.' }),
+    description: 'Creates a blank Helm project and its first phase. PM, CEO or admin only. Use list_people for a PM id and list_customers for a customer id.',
+  }, async (h, a) => {
+    managerOnly(h)
+    const { db, me } = h
+    const pm = a.pm_id ?? me.id
+    const [{ data: customer }, { data: person }] = await Promise.all([
+      db.from('customers').select('id, name').eq('id', a.customer_id).maybeSingle(),
+      db.from('profiles').select('id, kind').eq('id', pm).maybeSingle(),
+    ])
+    if (!customer) return problem('No such customer, or you cannot see it.')
+    if (!person || person.kind !== 'internal') return problem('The project manager must be a Seven Billion team member.')
+    const { data: project, error } = await db.from('projects').insert({ customer_id: a.customer_id, name: a.name, start_date: a.start_date, end_date: a.end_date ?? null, pm_id: pm }).select('id, name').single()
+    if (error || !project) return dbProblem(error)
+    const { error: phaseError } = await db.from('phases').insert({ project_id: project.id, customer_id: a.customer_id, name: a.first_phase, position: 0 })
+    if (phaseError) return dbProblem(phaseError)
+    return { created: { ...project, customer: customer.name, link: `${process.env.NEXT_PUBLIC_SITE_URL}/projects/${project.id}` } }
+  })
+
+  tool('delete_project', {
+    title: 'Delete a project', write: true, destructive: true,
+    input: z.object({ project_id: id, confirm_project_name: z.string().trim().min(2).max(160) }),
+    description: 'Permanently deletes a project only when it has no protected billing history. CEO or admin only. Pass the exact current project name to confirm.',
+  }, async (h, a) => {
+    adminOnly(h)
+    const { data: project } = await h.db.from('projects').select('name, customer_id').eq('id', a.project_id).maybeSingle()
+    if (!project) return problem('No such project, or you cannot see it.')
+    if (project.name !== a.confirm_project_name) return problem(`The project is called "${project.name}". Pass that exact name to confirm deletion.`)
+    const { data: documents, error } = await h.db.rpc('delete_project', { p_project: a.project_id, p_confirm: a.confirm_project_name })
+    if (error) return dbProblem(error)
+    await removeDocumentFiles(project.customer_id, documents ?? [])
+    return `Deleted project ${project.name}.`
+  })
+
+  tool('delete_task', {
+    title: 'Delete a task', write: true, destructive: true,
+    input: z.object({ task_id: id, confirm_task_title: z.string().trim().min(2).max(200) }),
+    description: 'Permanently deletes a task if it has no approved or billed time. PM, CEO or admin only. Pass the exact current task title to confirm.',
+  }, async (h, a) => {
+    managerOnly(h)
+    const { data: task } = await h.db.from('tasks').select('title').eq('id', a.task_id).maybeSingle()
+    if (!task) return problem('No such task, or you cannot see it.')
+    if (task.title !== a.confirm_task_title) return problem(`The task is called "${task.title}". Pass that exact title to confirm deletion.`)
+    const { error } = await h.db.rpc('delete_task', { p_task: a.task_id })
+    return error ? dbProblem(error) : `Deleted task ${task.title}.`
+  })
+
+  tool('get_pricing', {
+    title: 'Get project pricing', input: z.object({ project_id: id }),
+    description: 'Gets every rate-card version and line for a project, including rates, units, status, currency, PO and monthly cap. Seven Billion team only.',
+  }, async (h, { project_id }) => {
+    staffOnly(h)
+    const { data, error } = await h.db.from('rate_cards').select('id, version, status, currency, po_number, notes, monthly_cap, created_at, rate_card_lines(id, kind, label, unit, rate, planned_quantity, bill_on, position, rate_line_people(profile_id, profiles(full_name)))').eq('project_id', project_id).order('version', { ascending: false })
+    return error ? dbProblem(error) : data ?? []
+  })
+
+  tool('set_pricing', {
+    title: 'Set project pricing', write: true,
+    input: z.object({
+      project_id: id, model: z.enum(BILLING_MODELS), unit: z.enum(['hour', 'day', 'month']), currency: z.string().regex(/^[A-Z]{3}$/),
+      po_number: z.string().max(100).optional(), notes: z.string().max(5000).default(''), monthly_cap: z.number().nonnegative().nullable().optional(),
+      people: z.array(z.object({ profile_id: id, rate: z.number().nonnegative() })).default([]),
+      milestones: z.array(z.object({ label: z.string().trim().min(1).max(160), amount: z.number().nonnegative(), phase_id: id.optional(), bill_on: date.optional() })).default([]),
+      retainer: z.object({ fee: z.number().nonnegative(), hours: z.number().nonnegative().default(0), rollover: z.number().nonnegative().nullable().optional(), overage_rate: z.number().nonnegative().nullable().optional() }).nullable().optional(),
+    }),
+    description: 'Creates or replaces the editable pricing draft for a project. CEO or admin only. Supports T&M, dedicated people, fixed-price milestones and retainers; it does not submit for customer approval.',
+  }, async (h, a) => {
+    adminOnly(h)
+    const { data, error } = await h.db.rpc('setup_billing', {
+      p_project: a.project_id, p_model: a.model, p_unit: a.unit, p_currency: a.currency, p_po: a.po_number ?? '', p_notes: a.notes,
+      p_people: a.people, p_milestones: a.milestones, p_retainer: a.retainer ?? null, p_cap: a.monthly_cap ?? undefined,
+    })
+    return error ? dbProblem(error) : { rate_card_id: data, status: 'draft' }
+  })
+
+  tool('submit_pricing', {
+    title: 'Submit pricing for approval', write: true,
+    input: z.object({ rate_card_id: id, confirm: z.literal('SUBMIT PRICING') }),
+    description: 'Sends a draft rate card to the customer for approval. CEO or admin only. This is a consequential customer-facing action and requires the exact confirmation phrase.',
+  }, async (h, a) => {
+    adminOnly(h)
+    const { error } = await h.db.rpc('submit_rate_card', { p_card: a.rate_card_id })
+    return error ? dbProblem(error) : 'Pricing sent to the customer for approval.'
+  })
+
+  tool('list_billing_statements', {
+    title: 'List billing statements', input: z.object({ project_id: id.optional(), status: z.enum(['draft', 'pending', 'approved', 'changes_requested', 'invoiced']).optional() }),
+    description: 'Lists billing statements with their priced lines, quantities and totals. Limited by the signed-in person’s normal Helm permissions.',
+  }, async ({ db }, a) => {
+    let q = db.from('billing_statements').select('id, project_id, period_start, period_end, status, note, zoho_invoice_number, projects(name), statement_lines(id, label, kind, unit, rate, quantity, note, position)').order('period_end', { ascending: false }).limit(200)
+    if (a.project_id) q = q.eq('project_id', a.project_id)
+    if (a.status) q = q.eq('status', a.status)
+    const { data, error } = await q
+    if (error) return dbProblem(error)
+    return (data ?? []).map((s) => ({ ...s, total: s.statement_lines.reduce((sum, line) => sum + Number(line.rate) * Number(line.quantity), 0) }))
+  })
+
+  tool('create_billing_statement', {
+    title: 'Create billing statement', write: true,
+    input: z.object({ project_id: id, period_start: date, period_end: date }).refine((x) => x.period_end >= x.period_start, { message: 'The period end must be on or after its start.' }),
+    description: 'Creates a draft billing statement from the project’s approved pricing and delivered work. Finance, PM, CEO or admin only.',
+  }, async (h, a) => {
+    billingOnly(h)
+    const { data, error } = await h.db.rpc('create_statement', { p_project: a.project_id, p_start: a.period_start, p_end: a.period_end })
+    return error ? dbProblem(error) : { statement_id: data, status: 'draft' }
+  })
+
+  tool('update_billing_statement', {
+    title: 'Update billing statement', write: true,
+    input: z.object({ statement_id: id, period_start: date.optional(), period_end: date.optional(), note: z.string().max(5000).optional(), lines: z.array(z.object({ line_id: id, quantity: z.number().nonnegative().optional(), note: z.string().max(2000).optional() })).default([]) }),
+    description: 'Updates dates, note and line quantities on a draft billing statement. Finance, PM, CEO or admin only; approved or invoiced statements remain locked.',
+  }, async (h, a) => {
+    billingOnly(h)
+    const header = { ...(a.period_start ? { period_start: a.period_start } : {}), ...(a.period_end ? { period_end: a.period_end } : {}), ...(a.note !== undefined ? { note: a.note } : {}) }
+    if (Object.keys(header).length) {
+      const { error } = await h.db.from('billing_statements').update(header).eq('id', a.statement_id)
+      if (error) return dbProblem(error)
+    }
+    for (const line of a.lines) {
+      const changes = { ...(line.quantity !== undefined ? { quantity: line.quantity } : {}), ...(line.note !== undefined ? { note: line.note } : {}) }
+      if (!Object.keys(changes).length) continue
+      const { error } = await h.db.from('statement_lines').update(changes).eq('id', line.line_id).eq('statement_id', a.statement_id)
+      if (error) return dbProblem(error)
+    }
+    return 'Billing statement updated.'
+  })
+
+  tool('delete_billing_statement', {
+    title: 'Delete billing statement', write: true, destructive: true,
+    input: z.object({ statement_id: id, confirm: z.literal('DELETE DRAFT STATEMENT') }),
+    description: 'Permanently deletes a draft billing statement. Finance, PM, CEO or admin only; pending, approved and invoiced statements cannot be deleted.',
+  }, async (h, a) => {
+    billingOnly(h)
+    const { data: statement } = await h.db.from('billing_statements').select('status').eq('id', a.statement_id).maybeSingle()
+    if (!statement) return problem('No such billing statement, or you cannot see it.')
+    if (statement.status !== 'draft') return problem('Only a draft billing statement can be deleted.')
+    const { error } = await h.db.from('billing_statements').delete().eq('id', a.statement_id)
+    return error ? dbProblem(error) : 'Draft billing statement deleted.'
+  })
+
+  tool('submit_billing_statement', {
+    title: 'Submit billing statement', write: true,
+    input: z.object({ statement_id: id, confirm: z.literal('SUBMIT STATEMENT') }),
+    description: 'Sends a draft billing statement to the customer for approval. Finance, PM, CEO or admin only and requires the exact confirmation phrase.',
+  }, async (h, a) => {
+    billingOnly(h)
+    const { error } = await h.db.rpc('submit_statement', { p_statement: a.statement_id })
+    return error ? dbProblem(error) : 'Billing statement sent to the customer for approval.'
   })
 
   // ------------------------------------------------------------------ tasks

@@ -18,6 +18,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Input } from '@/components/ui/input'
 
 export const metadata: Metadata = { title: 'Admin' }
+const MCP_URL = `${process.env.NEXT_PUBLIC_SITE_URL ?? 'https://helm.sevenbillion.co'}/api/mcp`
 
 const RULES = [
   { key: 'kickoff_data_access', when: 'Kickoff form submitted', then: 'Send the customer the data access form' },
@@ -173,6 +174,19 @@ export default async function Admin() {
                 <span className="text-xs text-muted-foreground">When on, a consultant sees a customer only if they are on its account team, run one of its projects or own one of its tasks. Admins, the CEO, PMs and finance see every customer.</span></span>
               <span className="flex justify-end"><ConsultantScopeToggle enabled={!!org?.consultants_see_own_customers} /></span>
             </div>
+          </Card>
+          <Card title="AI assistants (MCP)" extra={<Chip tone="good">Ready</Chip>}>
+            <p className="mt-0 text-xs text-muted-foreground">Connect an assistant as yourself. Helm uses OAuth and its normal role permissions on every tool call.</p>
+            <dl className="m-0 grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-xs">
+              <dt className="text-muted-foreground">Transport</dt><dd className="m-0">Streamable HTTP</dd>
+              <dt className="text-muted-foreground">Server URL</dt><dd className="m-0 break-all font-mono select-all">{MCP_URL}</dd>
+              <dt className="text-muted-foreground">Auth</dt><dd className="m-0">OAuth 2.1 (sign in to Helm when prompted)</dd>
+              <dt className="text-muted-foreground">Claude</dt><dd className="m-0">Settings → Connectors → Add custom connector</dd>
+              <dt className="text-muted-foreground">ChatGPT</dt><dd className="m-0">Settings → Connectors → Add custom connector</dd>
+              <dt className="text-muted-foreground">Grok</dt><dd className="m-0">Settings → Connected apps / Tools → Custom MCP</dd>
+            </dl>
+            <div className="mt-3 rounded-md border border-line-soft bg-head p-2 font-mono text-[11px] leading-5 select-all">{`{"mcpServers":{"helm":{"url":"${MCP_URL}"}}}`}</div>
+            <div className="mt-3 flex flex-wrap gap-2"><Link href="/connect" className={btn('outline')}>Full setup and tool list</Link></div>
           </Card>
           <Card flush title="Integrations">
             {integrations.map((i) => (
