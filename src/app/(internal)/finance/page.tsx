@@ -6,24 +6,29 @@ import { ActionButton } from '@/components/forms'
 import { StatementStatus, period } from '@/components/billing'
 import { PaymentsCard } from '@/components/payments'
 import { BillingRun } from '@/components/billing-run'
+import { BillingDashboard } from '@/components/billing-dashboard'
 import { UnbilledTime } from '@/components/time-billing'
 import { DataGrid } from '@/components/data-grid'
 import { btn, Card, Chip, cn, Empty, PageHeader, Stat } from '@/components/ui'
 import { daysFromToday, label, money, relativeTime, shortDate } from '@/lib/format'
 import { canSeeFinance, requireStaff } from '@/lib/session'
 import { createClient } from '@/lib/supabase/server'
+import { filterBillingLedger } from '@/lib/billing-ledger'
+import { loadBillingLedger } from '@/lib/load-billing-ledger'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Input } from '@/components/ui/input'
 
 export const metadata: Metadata = { title: 'Finance' }
 
 const MODEL_NAME: Record<string, string> = { time_materials: 'T&M', dedicated: 'Dedicated', fixed_price: 'Fixed fee', retainer: 'Retainer' }
 
 /** Invoices and payments come from Zoho Books (synced). Nothing financial is calculated or typed in this app. */
-export default async function Finance({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
-  const { month } = await searchParams
+export default async function Finance({ searchParams }: { searchParams: Promise<{ month?: string; customer?: string; status?: string; from?: string; to?: string }> }) {
+  const { month, customer, status, from, to } = await searchParams
   const me = await requireStaff()
   if (!canSeeFinance(me)) notFound()
   const supabase = await createClient()
-  const [{ data: invoices }, { data: cards }, { data: statements }, { data: unbilled }] = await Promise.all([
+  const [{ data: invoices }, { data: cards }, { data: statements }, { data: unbilled }, { data: customers }, ledger] = await Promise.all([
     supabase.from('invoices').select('*, customers(name)').order('due_on', { ascending: true }),
     // every project's agreement, from its billing set-up (latest card, the approved one first)
     supabase.from('rate_cards').select('project_id, status, version, currency, contract_value, po_number, projects!inner(name, status, billing_model, customers(name)), billing_statements(status, statement_lines(amount))').eq('projects.status', 'active').in('status', ['approved', 'draft', 'pending', 'changes_requested']).order('version', { ascending: false }),
@@ -31,7 +36,10 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
     supabase.from('billing_statements').select('id, project_id, period_start, period_end, status, invoice_error, zoho_invoice_number, projects(name, customers(name))')
       .neq('status', 'invoiced').order('period_start', { ascending: false }).limit(50),
     supabase.rpc('unbilled_time', {}),
+    supabase.from('customers').select('id, name').order('name'),
+    loadBillingLedger(),
   ])
+  const filteredLedger = filterBillingLedger(ledger, { customerId: customer, status, from, to })
   // one row per project: its approved card, else the one being agreed
   const seen = new Set<string>()
   const contracts = (cards ?? []).sort((a, b) => Number(b.status === 'approved') - Number(a.status === 'approved')).filter((c) => !seen.has(c.project_id) && seen.add(c.project_id))
@@ -47,6 +55,22 @@ export default async function Finance({ searchParams }: { searchParams: Promise<
       <PageHeader title="Finance" meta={<span className="text-xs text-muted-foreground">Synced from Zoho Books{lastSync ? ` · last sync ${relativeTime(lastSync)}` : ''}</span>}
         actions={<><Link href="/finance/costs" className={btn('outline')}>Cost rates</Link><ActionButton run={syncZohoNow}>Sync now</ActionButton></>} />
       <div className="flex flex-col gap-3 p-4">
+        <Card title="Billing overview" description="Follow delivered work through approval, invoicing and collection">
+          <form className="flex flex-wrap items-end gap-2" action="/finance">
+            {month ? <input type="hidden" name="month" value={month} /> : null}
+            <label className="flex min-w-52 flex-col gap-1"><span className="label">Customer</span>
+              <NativeSelect size="sm" name="customer" defaultValue={customer ?? ''} containerClassName="w-full"><option value="">All customers</option>{(customers ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</NativeSelect>
+            </label>
+            <label className="flex min-w-40 flex-col gap-1"><span className="label">Status</span>
+              <NativeSelect size="sm" name="status" defaultValue={status ?? ''} containerClassName="w-full"><option value="">All statuses</option><option value="draft">Draft</option><option value="pending_customer">With customer</option><option value="approved">Approved</option><option value="invoiced">Invoiced</option><option value="sent">Sent</option><option value="paid">Paid</option><option value="overdue">Overdue</option></NativeSelect>
+            </label>
+            <label className="flex flex-col gap-1"><span className="label">From</span><Input type="date" name="from" defaultValue={from ?? ''} /></label>
+            <label className="flex flex-col gap-1"><span className="label">To</span><Input type="date" name="to" defaultValue={to ?? ''} /></label>
+            <button className={btn()} type="submit">Apply</button>
+            {(customer || status || from || to) ? <Link href={month ? `/finance?month=${month}` : '/finance'} className={btn('ghost')}>Clear</Link> : null}
+          </form>
+        </Card>
+        <BillingDashboard ledger={filteredLedger} showCustomer />
         <BillingRun month={month} />
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Stat label="Outstanding" value={byCurrency(open)} sub={`${open.length} invoices`} tone={open.length ? 'info' : 'good'} />

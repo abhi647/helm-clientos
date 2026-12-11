@@ -14,6 +14,8 @@ import { zohoTaxOptions } from '@/lib/integrations/zoho'
 import { setCustomerTax } from '@/app/_actions/billing'
 import { addCreditTopup, deleteCreditTopup, setCreditPlan } from '@/app/_actions/credits'
 import { HoursMeter, creditBalance } from '@/components/hours-credit'
+import { BillingDashboard } from '@/components/billing-dashboard'
+import { loadBillingLedger } from '@/lib/load-billing-ledger'
 import { createClient } from '@/lib/supabase/server'
 import type { CustomerInternalRow, DirectoryRow } from '@/lib/views'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -42,10 +44,11 @@ export default async function Customer({ params }: { params: Promise<{ id: strin
     supabase.from('customer_team').select('profile_id, role_label, person:profiles!customer_team_profile_id_fkey(full_name)').eq('customer_id', id).order('added_at'),
     supabase.from('profiles').select('id, full_name').eq('kind', 'internal').order('full_name'),
   ])
-  const [credit, { data: plan }, { data: topups }] = await Promise.all([
+  const [credit, { data: plan }, { data: topups }, ledger] = await Promise.all([
     creditBalance(id),
     supabase.from('credit_plans').select('kind, monthly_hours, rollover_cap, starts_on').eq('customer_id', id).maybeSingle(),
     supabase.from('credit_topups').select('id, hours, added_on, note').eq('customer_id', id).order('added_on', { ascending: false }).limit(20),
+    finance ? loadBillingLedger(id) : Promise.resolve(null),
   ])
   const today = new Date().toISOString().slice(0, 10)
   const onTeam = new Set((team ?? []).map((t) => t.profile_id))
@@ -292,6 +295,7 @@ export default async function Customer({ params }: { params: Promise<{ id: strin
                 </Link>
               )) : <Empty title="No projects yet" />}
             </Card>
+          {ledger ? <BillingDashboard ledger={ledger} showInvoices /> : null}
           <DocumentsPanel tiles me={me} customerId={c.id} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} />
           <Card flush title="Activity" extra="Latest 15"><ActivityList customerId={c.id} limit={15} /></Card>
           </div>
