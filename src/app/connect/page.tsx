@@ -7,6 +7,7 @@ export const metadata: Metadata = {
 }
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://helm.sevenbillion.co'
+const MCP_URL = `${SITE}/api/mcp?release=2026-12`
 const SUPPORT = 'abhijit@sevenbillion.co'
 
 // keep in step with src/lib/mcp/tools.ts
@@ -43,13 +44,13 @@ export default function Connect() {
       <p>You need a Helm account: Seven Billion invites its team and the people at its customers.</p>
 
       <h2>Connect</h2>
-      <p>The connector address is <code>{SITE}/api/mcp</code>.</p>
+      <p>The connector address is <code>{MCP_URL}</code>. The release suffix makes AI clients refresh Helm&apos;s tool list.</p>
       <ul>
         <li><b>Claude</b> (web, desktop and mobile): Settings → Connectors → find <b>Helm</b>, or Add custom connector with the address above.</li>
-        <li><b>Claude Code</b>: <code>claude mcp add --transport http helm {SITE}/api/mcp</code></li>
+        <li><b>Claude Code</b>: <code>claude mcp add --transport http helm {MCP_URL}</code></li>
         <li><b>ChatGPT</b>: Settings → Connectors → Add, with the address above.</li>
         <li><b>Grok</b>: Settings → Connected apps / Tools → Custom MCP, then use the address above (where custom MCP is available for your Grok plan).</li>
-        <li><b>Cursor and other MCP clients</b>: add a remote (Streamable HTTP) MCP server with the address above. JSON configuration: <code>{`{"mcpServers":{"helm":{"url":"${SITE}/api/mcp"}}}`}</code></li>
+        <li><b>Cursor and other MCP clients</b>: add a remote (Streamable HTTP) MCP server with the address above. JSON configuration: <code>{`{"mcpServers":{"helm":{"url":"${MCP_URL}"}}}`}</code></li>
       </ul>
       <p>The AI tool sends you to Helm to sign in. Helm then asks whether to allow the tool to act as you; choose
         <b> Allow</b>. You can remove access at any time from the AI tool&apos;s connector settings.</p>

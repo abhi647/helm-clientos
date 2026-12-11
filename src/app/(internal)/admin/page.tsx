@@ -18,7 +18,8 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Input } from '@/components/ui/input'
 
 export const metadata: Metadata = { title: 'Admin' }
-const MCP_URL = `${process.env.NEXT_PUBLIC_SITE_URL ?? 'https://helm.sevenbillion.co'}/api/mcp`
+// A release query gives connector clients a fresh cache key when Helm's tool catalogue changes.
+const MCP_URL = `${process.env.NEXT_PUBLIC_SITE_URL ?? 'https://helm.sevenbillion.co'}/api/mcp?release=2026-12`
 
 const RULES = [
   { key: 'kickoff_data_access', when: 'Kickoff form submitted', then: 'Send the customer the data access form' },
