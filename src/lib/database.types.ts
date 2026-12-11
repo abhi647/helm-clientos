@@ -2832,6 +2832,9 @@ isOneToOne: false
 "setup_billing":
 { Args: { "p_cap"?: number,"p_currency": string,"p_milestones"?: Json,"p_model": Database["public"]['Enums']["billing_model"],"p_notes"?: string,"p_people"?: Json,"p_po"?: string,"p_project": string,"p_retainer"?: Json,"p_unit": string }; Returns: string
                            },
+"setup_unit_pricing":
+{ Args: { "p_currency": string,"p_notes"?: string,"p_po"?: string,"p_project": string,"p_units": Json }; Returns: string
+                           },
 "start_rate_card":
 { Args: { "p_project": string }; Returns: string
                            },

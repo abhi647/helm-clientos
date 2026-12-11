@@ -76,6 +76,15 @@ describe('assistant tools', () => {
     expect(deletion.ok).toBe(false)
     expect(recall.ok).toBe(false)
   })
+
+  it('offers per-unit pricing for reports', async () => {
+    const { helmTools } = await import('@/lib/mcp/tools')
+    const pricing = helmTools().find((t) => t.name === 'set_pricing')!
+    const parsed = pricing.input.safeParse({ project_id: '00000000-0000-4000-8000-000000000000', model: 'fixed_price', unit: 'day', currency: 'EUR', units: [
+      { label: 'Standard report', unit: 'report', rate: 26 }, { label: 'Extended report', unit: 'report', rate: 104 },
+    ] })
+    expect(parsed.success).toBe(true)
+  })
 })
 
 describe('assistant chats are private to each team member', () => {

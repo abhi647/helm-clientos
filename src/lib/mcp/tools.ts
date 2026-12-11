@@ -223,15 +223,19 @@ function defineHelmTools() {
       po_number: z.string().max(100).optional(), notes: z.string().max(5000).default(''), monthly_cap: z.number().nonnegative().nullable().optional(),
       people: z.array(z.object({ profile_id: id, rate: z.number().nonnegative() })).default([]),
       milestones: z.array(z.object({ label: z.string().trim().min(1).max(160), amount: z.number().nonnegative(), phase_id: id.optional(), bill_on: date.optional() })).default([]),
+      units: z.array(z.object({ label: z.string().trim().min(1).max(160), unit: z.string().trim().min(1).max(60), rate: z.number().nonnegative(), planned_quantity: z.number().nonnegative().nullable().optional() })).default([])
+        .describe('Per-unit pricing such as reports, dashboards or extracts. For example two report lines at EUR 26 and EUR 104.'),
       retainer: z.object({ fee: z.number().nonnegative(), hours: z.number().nonnegative().default(0), rollover: z.number().nonnegative().nullable().optional(), overage_rate: z.number().nonnegative().nullable().optional() }).nullable().optional(),
-    }),
-    description: 'Creates or replaces the editable pricing draft for a project. CEO or admin only. Supports T&M, dedicated people, fixed-price milestones and retainers; it does not submit for customer approval.',
+    }).refine((x) => !x.units.length || (x.model === 'fixed_price' && !x.milestones.length), { message: 'Per-unit pricing uses model fixed_price and cannot be mixed with milestones.' }),
+    description: 'Creates or replaces the editable pricing draft for a project. CEO or admin only. Supports T&M, dedicated people, fixed-price milestones, per-unit/report lines and retainers; it does not submit for customer approval.',
   }, async (h, a) => {
     adminOnly(h)
-    const { data, error } = await h.db.rpc('setup_billing', {
-      p_project: a.project_id, p_model: a.model, p_unit: a.unit, p_currency: a.currency, p_po: a.po_number ?? '', p_notes: a.notes,
-      p_people: a.people, p_milestones: a.milestones, p_retainer: a.retainer ?? null, p_cap: a.monthly_cap ?? undefined,
-    })
+    const { data, error } = a.units.length
+      ? await h.db.rpc('setup_unit_pricing', { p_project: a.project_id, p_currency: a.currency, p_po: a.po_number ?? '', p_notes: a.notes, p_units: a.units })
+      : await h.db.rpc('setup_billing', {
+        p_project: a.project_id, p_model: a.model, p_unit: a.unit, p_currency: a.currency, p_po: a.po_number ?? '', p_notes: a.notes,
+        p_people: a.people, p_milestones: a.milestones, p_retainer: a.retainer ?? null, p_cap: a.monthly_cap ?? undefined,
+      })
     return error ? dbProblem(error) : { rate_card_id: data, status: 'draft' }
   })
 
