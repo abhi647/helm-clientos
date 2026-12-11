@@ -2781,6 +2781,9 @@ isOneToOne: false
 "refill_statement":
 { Args: { "p_statement": string }; Returns: undefined
                            },
+"recall_rate_card":
+{ Args: { "p_card": string }; Returns: undefined
+                           },
 "remove_from_customer_team":
 { Args: { "p_customer": string,"p_person": string }; Returns: undefined
                            },

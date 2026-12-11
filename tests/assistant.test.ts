@@ -33,7 +33,7 @@ describe('assistant tools', () => {
   it('marks changing and destructive tools explicitly', async () => {
     const { helmTools } = await import('@/lib/mcp/tools')
     const writes = helmTools().filter((t) => t.write).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_comment', 'create_billing_statement', 'create_project', 'create_request', 'create_task', 'delete_billing_statement', 'delete_project', 'delete_task', 'log_time', 'set_billed_as', 'set_pricing', 'set_request_stage', 'submit_billing_statement', 'submit_pricing', 'update_billing_statement', 'update_task'])
+    expect(writes).toEqual(['add_comment', 'create_billing_statement', 'create_project', 'create_request', 'create_task', 'delete_billing_statement', 'delete_project', 'delete_task', 'log_time', 'recall_pricing', 'set_billed_as', 'set_pricing', 'set_request_stage', 'submit_billing_statement', 'submit_pricing', 'update_billing_statement', 'update_task'])
     expect(helmTools().filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['delete_billing_statement', 'delete_project', 'delete_task'])
     expect(helmTools().some((t) => /approve|invoice|sales_?order|run_billing/.test(t.name))).toBe(false)
   })
@@ -71,8 +71,10 @@ describe('assistant tools', () => {
     const never = async () => { throw new Error('must not run') }
     const statement = await runHelmTool(never, 'submit_billing_statement', { statement_id: '00000000-0000-4000-8000-000000000000', confirm: 'yes' })
     const deletion = await runHelmTool(never, 'delete_billing_statement', { statement_id: '00000000-0000-4000-8000-000000000000', confirm: 'delete it' })
+    const recall = await runHelmTool(never, 'recall_pricing', { rate_card_id: '00000000-0000-4000-8000-000000000000', confirm: 'yes' })
     expect(statement.ok).toBe(false)
     expect(deletion.ok).toBe(false)
+    expect(recall.ok).toBe(false)
   })
 })
 

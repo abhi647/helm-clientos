@@ -32,7 +32,7 @@ const dbProblem = (error: { message: string } | null) =>
 const staffOnly = (h: Helm) => { if (!h.staff) throw new HelmError('Only the Seven Billion team can do this. Use add_comment or create_request instead.') }
 const managerOnly = (h: Helm) => { if (!h.manager) throw new HelmError('Only a PM, the CEO or an admin can do this.') }
 const adminOnly = (h: Helm) => { if (!h.staff || !['admin', 'ceo'].includes(h.me.internal_role ?? '')) throw new HelmError('Only the CEO or an admin can do this.') }
-const billingOnly = (h: Helm) => { if (!h.staff || !['admin', 'ceo', 'finance', 'pm'].includes(h.me.internal_role ?? '')) throw new HelmError('Only finance, a PM, the CEO or an admin can do this.') }
+const billingOnly = (h: Helm) => { if (!h.staff || !['admin', 'ceo', 'finance'].includes(h.me.internal_role ?? '')) throw new HelmError('Only finance, the CEO or an admin can do this.') }
 
 /** One Helm tool: what it does, its input, whether it changes data, and the code that runs as the signed-in person. */
 export type HelmTool = { name: string; title: string; description: string; input: z.ZodObject; write: boolean; destructive: boolean; run: Tool<Args> }
@@ -235,6 +235,16 @@ function defineHelmTools() {
     return error ? dbProblem(error) : { rate_card_id: data, status: 'draft' }
   })
 
+  tool('recall_pricing', {
+    title: 'Recall pending pricing', write: true,
+    input: z.object({ rate_card_id: id, confirm: z.literal('RECALL PRICING') }),
+    description: 'Recalls pricing that is currently with the customer, returning it to changes requested so its rates or billing model can be changed. CEO or admin only and requires the exact confirmation phrase.',
+  }, async (h, a) => {
+    adminOnly(h)
+    const { error } = await h.db.rpc('recall_rate_card', { p_card: a.rate_card_id })
+    return error ? dbProblem(error) : 'Pricing recalled. Use set_pricing to change its billing model or rates, then submit_pricing when it is ready.'
+  })
+
   tool('submit_pricing', {
     title: 'Submit pricing for approval', write: true,
     input: z.object({ rate_card_id: id, confirm: z.literal('SUBMIT PRICING') }),
@@ -260,7 +270,7 @@ function defineHelmTools() {
   tool('create_billing_statement', {
     title: 'Create billing statement', write: true,
     input: z.object({ project_id: id, period_start: date, period_end: date }).refine((x) => x.period_end >= x.period_start, { message: 'The period end must be on or after its start.' }),
-    description: 'Creates a draft billing statement from the project’s approved pricing and delivered work. Finance, PM, CEO or admin only.',
+    description: 'Creates a draft billing statement from the project’s approved pricing and delivered work. Finance, CEO or admin only.',
   }, async (h, a) => {
     billingOnly(h)
     const { data, error } = await h.db.rpc('create_statement', { p_project: a.project_id, p_start: a.period_start, p_end: a.period_end })
@@ -270,7 +280,7 @@ function defineHelmTools() {
   tool('update_billing_statement', {
     title: 'Update billing statement', write: true,
     input: z.object({ statement_id: id, period_start: date.optional(), period_end: date.optional(), note: z.string().max(5000).optional(), lines: z.array(z.object({ line_id: id, quantity: z.number().nonnegative().optional(), note: z.string().max(2000).optional() })).default([]) }),
-    description: 'Updates dates, note and line quantities on a draft billing statement. Finance, PM, CEO or admin only; approved or invoiced statements remain locked.',
+    description: 'Updates dates, note and line quantities on a draft billing statement. Finance, CEO or admin only; approved or invoiced statements remain locked.',
   }, async (h, a) => {
     billingOnly(h)
     const header = { ...(a.period_start ? { period_start: a.period_start } : {}), ...(a.period_end ? { period_end: a.period_end } : {}), ...(a.note !== undefined ? { note: a.note } : {}) }
@@ -290,7 +300,7 @@ function defineHelmTools() {
   tool('delete_billing_statement', {
     title: 'Delete billing statement', write: true, destructive: true,
     input: z.object({ statement_id: id, confirm: z.literal('DELETE DRAFT STATEMENT') }),
-    description: 'Permanently deletes a draft billing statement. Finance, PM, CEO or admin only; pending, approved and invoiced statements cannot be deleted.',
+    description: 'Permanently deletes a draft billing statement. Finance, CEO or admin only; pending, approved and invoiced statements cannot be deleted.',
   }, async (h, a) => {
     billingOnly(h)
     const { data: statement } = await h.db.from('billing_statements').select('status').eq('id', a.statement_id).maybeSingle()
@@ -303,7 +313,7 @@ function defineHelmTools() {
   tool('submit_billing_statement', {
     title: 'Submit billing statement', write: true,
     input: z.object({ statement_id: id, confirm: z.literal('SUBMIT STATEMENT') }),
-    description: 'Sends a draft billing statement to the customer for approval. Finance, PM, CEO or admin only and requires the exact confirmation phrase.',
+    description: 'Sends a draft billing statement to the customer for approval. Finance, CEO or admin only and requires the exact confirmation phrase.',
   }, async (h, a) => {
     billingOnly(h)
     const { error } = await h.db.rpc('submit_statement', { p_statement: a.statement_id })
