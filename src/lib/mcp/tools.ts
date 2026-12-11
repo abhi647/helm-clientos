@@ -239,6 +239,27 @@ function defineHelmTools() {
     return error ? dbProblem(error) : { rate_card_id: data, status: 'draft' }
   })
 
+  tool('set_unit_pricing', {
+    title: 'Set per-unit or per-report pricing', write: true,
+    input: z.object({
+      project_id: id, currency: z.string().regex(/^[A-Z]{3}$/), po_number: z.string().max(100).optional(), notes: z.string().max(5000).default(''),
+      lines: z.array(z.object({
+        label: z.string().trim().min(1).max(160).describe('What is delivered, such as Standard report or Extended report'),
+        unit: z.string().trim().min(1).max(60).describe('The billing unit, such as report, dashboard, extract or file'),
+        price_per_unit: z.number().nonnegative().describe('Price for one unit in the selected currency'),
+        planned_quantity: z.number().nonnegative().nullable().optional(),
+      })).min(1),
+    }),
+    description: 'Creates or replaces a fixed-price draft with per-unit lines. Use this—not set_pricing—for per-report, per-dashboard, per-extract or other quantity-based pricing. Example: Standard report at EUR 26/report and Extended report at EUR 104/report. CEO or admin only.',
+  }, async (h, a) => {
+    adminOnly(h)
+    const { data, error } = await h.db.rpc('setup_unit_pricing', {
+      p_project: a.project_id, p_currency: a.currency, p_po: a.po_number ?? '', p_notes: a.notes,
+      p_units: a.lines.map((line) => ({ label: line.label, unit: line.unit, rate: line.price_per_unit, planned_quantity: line.planned_quantity ?? null })),
+    })
+    return error ? dbProblem(error) : { rate_card_id: data, status: 'draft', billing_model: 'fixed_price', pricing_type: 'per_unit' }
+  })
+
   tool('recall_pricing', {
     title: 'Recall pending pricing', write: true,
     input: z.object({ rate_card_id: id, confirm: z.literal('RECALL PRICING') }),

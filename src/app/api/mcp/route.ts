@@ -11,8 +11,8 @@ export const runtime = 'nodejs'
 export const maxDuration = 300
 
 const handler = createMcpHandler((server) => registerHelmTools(server), {
-  serverInfo: { name: 'Helm by Seven Billion', version: '1.2.0' },
-  instructions: 'Helm is Seven Billion\'s client delivery workspace. Call whoami first. Use get_pricing before set_pricing. If pricing is pending, ask the person before recall_pricing, then set_pricing. Writes act as the signed-in person and show in Helm immediately; destructive and customer-facing tools require their exact confirmation phrase.',
+  serverInfo: { name: 'Helm by Seven Billion', version: '1.3.0' },
+  instructions: 'Helm is Seven Billion\'s client delivery workspace. Call whoami first. Use get_pricing before changing pricing. For reports, dashboards, extracts or other quantity-based prices, use set_unit_pricing. If pricing is pending, ask before recall_pricing. Writes act as the signed-in person immediately; destructive and customer-facing tools require their exact confirmation phrase.',
 })
 
 const authed = withMcpAuth(handler, verifyToken, { required: true, resourceMetadataPath: '/.well-known/oauth-protected-resource/api/mcp' })

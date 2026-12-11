@@ -26,6 +26,7 @@ const WRITES: [string, string, string][] = [
   ['create_task / update_task', 'Add a task or subtask; change its title, description, status, owner or dates', 'Seven Billion team'],
   ['delete_task', 'Permanently delete a task with no approved or billed time, after exact-title confirmation', 'PM, CEO or admin'],
   ['set_pricing / submit_pricing', 'Prepare T&M, dedicated, fixed-price milestone, per-unit/report or retainer pricing; explicitly submit it for customer approval', 'CEO or admin'],
+  ['set_unit_pricing', 'Create explicit per-report, per-dashboard, per-extract or other quantity-based price lines', 'CEO or admin'],
   ['recall_pricing', 'Recall pricing from customer review before changing its rates or billing model', 'CEO or admin'],
   ['create / update / delete / submit billing statement', 'Prepare draft billing statements and explicitly send them for customer approval', 'Finance, CEO or admin'],
   ['log_time', 'Log your hours on a task (your PM still approves them)', 'Seven Billion team'],

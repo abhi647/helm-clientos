@@ -33,7 +33,7 @@ describe('assistant tools', () => {
   it('marks changing and destructive tools explicitly', async () => {
     const { helmTools } = await import('@/lib/mcp/tools')
     const writes = helmTools().filter((t) => t.write).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_comment', 'create_billing_statement', 'create_project', 'create_request', 'create_task', 'delete_billing_statement', 'delete_project', 'delete_task', 'log_time', 'recall_pricing', 'set_billed_as', 'set_pricing', 'set_request_stage', 'submit_billing_statement', 'submit_pricing', 'update_billing_statement', 'update_task'])
+    expect(writes).toEqual(['add_comment', 'create_billing_statement', 'create_project', 'create_request', 'create_task', 'delete_billing_statement', 'delete_project', 'delete_task', 'log_time', 'recall_pricing', 'set_billed_as', 'set_pricing', 'set_request_stage', 'set_unit_pricing', 'submit_billing_statement', 'submit_pricing', 'update_billing_statement', 'update_task'])
     expect(helmTools().filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['delete_billing_statement', 'delete_project', 'delete_task'])
     expect(helmTools().some((t) => /approve|invoice|sales_?order|run_billing/.test(t.name))).toBe(false)
   })
@@ -84,6 +84,10 @@ describe('assistant tools', () => {
       { label: 'Standard report', unit: 'report', rate: 26 }, { label: 'Extended report', unit: 'report', rate: 104 },
     ] })
     expect(parsed.success).toBe(true)
+    const unitPricing = helmTools().find((t) => t.name === 'set_unit_pricing')!
+    expect(unitPricing.input.safeParse({ project_id: '00000000-0000-4000-8000-000000000000', currency: 'EUR', lines: [
+      { label: 'Standard report', unit: 'report', price_per_unit: 26 }, { label: 'Extended report', unit: 'report', price_per_unit: 104 },
+    ] }).success).toBe(true)
   })
 })
 
